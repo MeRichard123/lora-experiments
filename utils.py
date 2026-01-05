@@ -1,23 +1,32 @@
-from lora import LoRALinear, QLoRALinear, LinearWithDoRAMerged
+from lora import LoRALinear, QLoRALinear, DoRALinear
 import torch.nn as nn
 import torch
 
-def replace_linear_with_lora(module, r=4, alpha=1.0, lora_type='lora', target_names=None):
-    for name, child in module.named_children():
-        if isinstance(child, nn.Linear):
+# Replace linear layers in a model
+def replace_linear_with_lora(model, r=4, alpha=1.0, lora_type='lora', target_names=None):
+    """
+    method: 'lora', 'qlora', or 'dora'
+    """
+    for name, module in model.named_children():
+        if isinstance(module, nn.Linear):
             if target_names is None or name in target_names:
-                match lora_type:
-                    case 'lora':
-                        setattr(module, name, LoRALinear(child, r, alpha))
-                    case 'qlora':
-                        setattr(module, name, QLoRALinear(child, r, alpha))
-                    case 'dora':
-                        lora_layer = LoRALinear(child, r, alpha)
-                        dora_layer = LinearWithDoRAMerged(child, lora_layer, alpha)
-                        setattr(module, name, dora_layer)
+                if lora_type == 'dora':
+                    # DoRA needs a LoRA layer first, then wraps it
+                    lora_layer = LoRALinear(module, r=r, alpha=alpha)
+                    # Freeze the base weights in the LoRA layer
+                    lora_layer.weight.requires_grad = False
+                    if lora_layer.bias is not None:
+                        lora_layer.bias.requires_grad = False
+                    # Create DoRA layer with original linear, lora_layer, and alpha
+                    setattr(model, name, DoRALinear(module, lora_layer, alpha))
+                elif lora_type == 'qlora':
+                    setattr(model, name, QLoRALinear(module, r=r, alpha=alpha))
+                else:  # lora
+                    setattr(model, name, LoRALinear(module, r=r, alpha=alpha))
         else:
-            replace_linear_with_lora(child, r, alpha, lora_type, target_names)
-    return module
+            replace_linear_with_lora(module, r=r, alpha=alpha, lora_type=lora_type, target_names=target_names)
+
+    return model
 
 
 def check_quantization(model, original_weights_dict):

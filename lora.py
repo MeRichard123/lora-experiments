@@ -47,12 +47,7 @@ class QLoRALinear(nn.Module):
         in_features = base_linear.in_features
         out_features = base_linear.out_features
 
-        # frozen base weights 
-        self.weight = nn.Parameter(
-            base_linear.weight.data.clone(),
-            requires_grad = False
-        )
-
+        # Only store bias, not full precision weight (quantized weight is stored in qweight)
         if base_linear.bias is not None:
             self.bias = nn.Parameter(
                 base_linear.bias.data.clone(),
@@ -80,7 +75,8 @@ class QLoRALinear(nn.Module):
         lora = F.linear(x, self.B @ self.A) * self.scaling
         return base + lora
 
-class LinearWithDoRAMerged(nn.Module):
+
+class DoRALinear(nn.Module):
     def __init__(self, linear: nn.Linear, lora_layer, alpha: float):
         """
         Args:
@@ -95,15 +91,15 @@ class LinearWithDoRAMerged(nn.Module):
 
         # Directional scaling parameter
         # Shape: [1, out_features] (scales each output dimension)
-        self.m = nn.Parameter(self.linear.weight.norm(p=2, dim=0, keepdim=True))
+        self.m = nn.Parameter(self.linear.weight.norm(p=2, dim=1, keepdim=True))
 
     def forward(self, x):
         # Compute LoRA weight: shape [out_features, in_features]
         lora_weight = self.lora.B @ self.lora.A  # note: B @ A is [out, in]
         # Combine base weight + LoRA
-        numerator = self.linear.weight + self.alpha * lora_weight
+        numerator = self.linear.weight + lora_weight * self.lora.scaling
         # Compute directional component (normalize each output column)
-        directional_component = numerator / numerator.norm(p=2, dim=0, keepdim=True)
+        directional_component = numerator / numerator.norm(p=2, dim=1, keepdim=True)
         # Rescale by learnable m
         new_weight = self.m * directional_component
         # Linear forward

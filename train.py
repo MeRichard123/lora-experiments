@@ -3,6 +3,7 @@ import torch.nn.functional as F
 import torch.nn as nn
 from transformers import AutoModelForCausalLM, AutoTokenizer
 from utils import replace_linear_with_lora, check_quantization, qlora_memory 
+from Monitor import TrainingMonitor
 
 # ---------------------------
 # CONFIGURATION
@@ -85,6 +86,8 @@ optimiser = torch.optim.AdamW(
     lr=2e-4
 )
 
+monitor = TrainingMonitor(model)
+
 # ---------------------------
 # TRAINING LOOP
 # ---------------------------
@@ -101,7 +104,15 @@ for step in range(100):  # reduced steps for demo
 
     if step % 20 == 0:
         print(f"step {step} | loss {loss.item():.4f}")
+        monitor.plot_gradients(title=f"Gradient Norms Step {step}")
+        monitor.plot_weight_changes(title=f"Weight Changes Step {step}")
+        monitor.plot_activations(title=f"Activation Norms Step {step}")
 
+# 3. Print memory usage
+monitor.print_memory()
+
+# 4. Cleanup hooks after training
+monitor.cleanup_hooks()
 # ---------------------------
 # INFERENCE
 # ---------------------------
