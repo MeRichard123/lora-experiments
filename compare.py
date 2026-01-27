@@ -5,6 +5,7 @@ from copy import deepcopy
 from transformers import AutoModelForCausalLM, AutoTokenizer
 from utils import replace_linear_with_lora, check_quantization, qlora_memory 
 from Monitor import TrainingMonitor, MultiModelMonitor
+from peft import LoraConfig, get_peft_model, TaskType
 
 # ---------------------------
 # CONFIGURATION
@@ -43,10 +44,25 @@ dora_model = replace_linear_with_lora(
     deepcopy(model), r=RANK, alpha=ALPHA, lora_type='dora', target_names=TARGET_NAMES
 )
 
+hf_lora_model = deepcopy(model)
+
+peft_config = LoraConfig(
+    task_type=TaskType.CAUSAL_LM,
+    r=RANK,
+    lora_alpha=ALPHA,
+    lora_dropout=0.0,
+    target_modules=list(TARGET_NAMES),
+    bias="none"
+)
+
+hf_lora_model = get_peft_model(hf_lora_model, peft_config)
+hf_lora_model.print_trainable_parameters()
+
 # Move models to device
 lora_model = lora_model.to(DEVICE)
 qlora_model = qlora_model.to(DEVICE)
 dora_model = dora_model.to(DEVICE)
+hf_lora_model = hf_lora_model.to(DEVICE)
 
 # ---------------------------
 # SAVE ORIGINAL BASE WEIGHTS
@@ -66,6 +82,10 @@ for name, layer in lora_model.named_modules():
     if hasattr(layer, "weight") and not layer.weight.requires_grad:
         original_weights_lora[name] = layer.weight.clone()
 
+original_weights_lora_hf = {}
+for name, layer in hf_lora_model.named_modules():
+    if hasattr(layer, "weight") and not layer.weight.requires_grad:
+        original_weights_lora_hf[name] = layer.weight.clone()
 # ---------------------------
 # SAMPLE TRAINING DATA
 # ---------------------------
@@ -80,8 +100,8 @@ inputs = {k: v.to(DEVICE) for k, v in inputs.items()}
 
 
 # Assume you have your 3 models: lora_model, qlora_model, dora_model
-models = [lora_model, qlora_model, dora_model]
-names = ["LoRA", "QLoRA", "DoRA"]
+models = [lora_model, qlora_model, dora_model, hf_lora_model]
+names = ["LoRA", "QLoRA", "DoRA", "LoRA(HF)"]
 
 # Optimizers
 optimizers = [

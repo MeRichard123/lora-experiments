@@ -2,6 +2,9 @@ from lora import LoRALinear, QLoRALinear, DoRALinear
 import torch.nn as nn
 import torch
 
+
+from torch.nn.utils.rnn import pad_sequence
+
 # Replace linear layers in a model
 def replace_linear_with_lora(model, r=4, alpha=1.0, lora_type='lora', target_names=None):
     """
@@ -76,3 +79,37 @@ def qlora_memory(model):
             total += p.numel() * 2
     return total / 1024**2
 
+
+def format_mmlu(example):
+    question = example["question"]
+    choices = example["choices"]
+    answer = example["answer"]
+
+    prompt = (
+        f"Question: {question}\n"
+        f"A. {choices[0]}\n"
+        f"B. {choices[1]}\n"
+        f"C. {choices[2]}\n"
+        f"D. {choices[3]}\n"
+        f"Answer:"
+    )
+
+    label = ["A", "B", "C", "D"][answer]
+    return prompt, label
+
+def collate_fn(batch):
+    input_ids = [item["input_ids"].detach().clone() for item in batch]
+    labels = [item["labels"].detach().clone() for item in batch]
+
+    # Pad sequences
+    input_ids = pad_sequence(input_ids, batch_first=True, padding_value=0)
+    labels = pad_sequence(labels, batch_first=True, padding_value=-100)
+
+    # Attention mask: 1 for real tokens, 0 for padding
+    attention_mask = (input_ids != 0).long()
+
+    return {
+        "input_ids": input_ids,
+        "attention_mask": attention_mask,
+        "labels": labels
+    }
